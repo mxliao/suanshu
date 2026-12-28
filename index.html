@@ -45,7 +45,7 @@
       </header>
 
       <section class="practice" id="practice">
-      <p class="practice-setup" id="practice-setup">Integers · Mix · Easy 1–5</p>
+      <p class="practice-setup" id="practice-setup">Integers · Mix · 1–5</p>
       <section class="stage">
         <article class="card" id="card">
           <p class="card-kicker" id="card-kicker">New</p>
@@ -72,6 +72,7 @@
             />
             <button class="submit" type="submit">Check</button>
           </form>
+          <div class="choices" id="choices" role="group" aria-label="Choose the matching answer" hidden></div>
           <p class="feedback" id="feedback" aria-live="polite"></p>
         </article>
 
@@ -87,8 +88,9 @@
           <button type="button" data-key="9">9</button>
           <button type="button" data-key=".">.</button>
           <button type="button" data-key="0">0</button>
+          <button type="button" data-key="/">/</button>
           <button type="button" class="ghost" data-key="back">Back</button>
-          <button type="button" class="ghost wide" data-key="clear">Clear</button>
+          <button type="button" class="ghost span-2" data-key="clear">Clear</button>
         </div>
       </section>
 
@@ -106,10 +108,13 @@
         <h2>Settings</h2>
         <div class="controls">
           <div class="control-group">
-            <span class="control-label">Practice now (pick one or both)</span>
+            <span class="control-label">Practice now (pick one or more)</span>
             <div class="pills">
               <button class="pill is-on" data-track="integers" aria-pressed="true" type="button">Integers</button>
               <button class="pill" data-track="decimals" aria-pressed="false" type="button">Decimals</button>
+              <button class="pill" data-track="fracSame" aria-pressed="false" type="button">Fractions: same denominator</button>
+              <button class="pill" data-track="fracDiff" aria-pressed="false" type="button">Fractions: different denominators</button>
+              <button class="pill" data-track="convert" aria-pressed="false" type="button">Convert</button>
             </div>
           </div>
 
@@ -124,11 +129,11 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Difficulty</span>
+              <span class="control-label">Range</span>
               <div class="pills">
-                <button class="pill is-on" data-setting="integers" data-level="easy" type="button">Easy 1–5</button>
-                <button class="pill" data-setting="integers" data-level="medium" type="button">Medium 1–9</button>
-                <button class="pill" data-setting="integers" data-level="hard" type="button">Hard 1–12</button>
+                <button class="pill is-on" data-setting="integers" data-level="easy" type="button">1–5</button>
+                <button class="pill" data-setting="integers" data-level="medium" type="button">6–9</button>
+                <button class="pill" data-setting="integers" data-level="hard" type="button">10–12</button>
               </div>
             </div>
             <div class="control-group">
@@ -153,11 +158,11 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Difficulty</span>
+              <span class="control-label">Range</span>
               <div class="pills">
-                <button class="pill is-on" data-setting="decimals" data-level="easy" type="button">Easy 1–5</button>
-                <button class="pill" data-setting="decimals" data-level="medium" type="button">Medium 1–9</button>
-                <button class="pill" data-setting="decimals" data-level="hard" type="button">Hard 1–12</button>
+                <button class="pill is-on" data-setting="decimals" data-level="easy" type="button">1–5</button>
+                <button class="pill" data-setting="decimals" data-level="medium" type="button">6–9</button>
+                <button class="pill" data-setting="decimals" data-level="hard" type="button">10–12</button>
               </div>
             </div>
             <div class="control-group">
@@ -166,6 +171,84 @@
                 <button class="pill is-on" data-setting="decimals" data-zeros="0" type="button">Off</button>
                 <button class="pill" data-setting="decimals" data-zeros="1" type="button">1 zero</button>
                 <button class="pill" data-setting="decimals" data-zeros="2" type="button">2 zeros</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="setting-panel" data-panel="fracSame">
+            <h3>Fractions: same denominator</h3>
+            <p class="control-note">Add and subtract, like 1/5 + 3/5. Type answers like 4/5.</p>
+            <div class="control-group">
+              <span class="control-label">Type</span>
+              <div class="pills">
+                <button class="pill is-on" data-setting="fracSame" data-op="mix" type="button">Mix</button>
+                <button class="pill" data-setting="fracSame" data-op="add" type="button">Add</button>
+                <button class="pill" data-setting="fracSame" data-op="sub" type="button">Subtract</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Numerator range</span>
+              <div class="pills">
+                <button class="pill is-on" data-setting="fracSame" data-num-range="easy" type="button">1–5</button>
+                <button class="pill" data-setting="fracSame" data-num-range="medium" type="button">6–9</button>
+                <button class="pill" data-setting="fracSame" data-num-range="hard" type="button">10–12</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Denominator range</span>
+              <div class="pills">
+                <button class="pill is-on" data-setting="fracSame" data-den-range="easy" type="button">2–5</button>
+                <button class="pill" data-setting="fracSame" data-den-range="medium" type="button">6–9</button>
+                <button class="pill" data-setting="fracSame" data-den-range="hard" type="button">10–12</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="setting-panel" data-panel="fracDiff">
+            <h3>Fractions: different denominators</h3>
+            <p class="control-note">Add and subtract, like 1/2 + 1/4. Type answers like 3/4.</p>
+            <div class="control-group">
+              <span class="control-label">Type</span>
+              <div class="pills">
+                <button class="pill is-on" data-setting="fracDiff" data-op="mix" type="button">Mix</button>
+                <button class="pill" data-setting="fracDiff" data-op="add" type="button">Add</button>
+                <button class="pill" data-setting="fracDiff" data-op="sub" type="button">Subtract</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Numerator range</span>
+              <div class="pills">
+                <button class="pill is-on" data-setting="fracDiff" data-num-range="easy" type="button">1–5</button>
+                <button class="pill" data-setting="fracDiff" data-num-range="medium" type="button">6–9</button>
+                <button class="pill" data-setting="fracDiff" data-num-range="hard" type="button">10–12</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Denominator range</span>
+              <div class="pills">
+                <button class="pill is-on" data-setting="fracDiff" data-den-range="easy" type="button">2–5</button>
+                <button class="pill" data-setting="fracDiff" data-den-range="medium" type="button">6–9</button>
+                <button class="pill" data-setting="fracDiff" data-den-range="hard" type="button">10–12</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="setting-panel" data-panel="convert">
+            <h3>Convert</h3>
+            <p class="control-note">Match fractions, percents, and division. Pick 1 of 4, like 3/4 = 75%.</p>
+            <div class="control-group">
+              <span class="control-label">Denominators</span>
+              <div class="pills">
+                <button class="pill is-on" data-setting="convert" data-level="easy" type="button">2–5</button>
+                <button class="pill" data-setting="convert" data-level="medium" type="button">8–10</button>
+                <button class="pill" data-setting="convert" data-level="hard" type="button">20–50</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Percents</span>
+              <div class="pills">
+                <button class="pill is-on" data-setting="convert" data-percent="whole" type="button">No decimals (25%)</button>
+                <button class="pill" data-setting="convert" data-percent="decimal" type="button">With decimals (12.5%)</button>
               </div>
             </div>
           </article>

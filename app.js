@@ -1,7 +1,7 @@
 const LEVELS = {
-  easy: { max: 5, label: "Easy" },
-  medium: { max: 9, label: "Medium" },
-  hard: { max: 12, label: "Hard" },
+  easy: { min: 1, max: 5, label: "1–5" },
+  medium: { min: 6, max: 9, label: "6–9" },
+  hard: { min: 10, max: 12, label: "10–12" },
 };
 
 const QUESTION_MS = 30000;
@@ -29,7 +29,8 @@ function sanitizeProblem(raw) {
   const b = Number(raw.b);
   const answer = Number(raw.answer);
   if (![a, b, answer].every(Number.isFinite)) return null;
-  if (raw.op !== "×" && raw.op !== "÷") return null;
+  if (raw.kind === "convert") return sanitizeConvertProblem(raw);
+  if (raw.op !== "×" && raw.op !== "÷" && raw.op !== "+" && raw.op !== "−") return null;
   const problem = {
     a,
     b,
@@ -42,14 +43,43 @@ function sanitizeProblem(raw) {
     zeroCount: raw.padded ? sanitizeZeros(raw.zeroCount ?? 2) : 0,
     kind: raw.kind,
   };
+  if (Number.isInteger(raw.answerNum) && Number.isInteger(raw.answerDen) && raw.answerDen > 0) {
+    problem.answerNum = raw.answerNum;
+    problem.answerDen = raw.answerDen;
+    problem.answerText =
+      typeof raw.answerText === "string" ? raw.answerText : formatFraction(raw.answerNum, raw.answerDen);
+    problem.sameDen = Boolean(raw.sameDen);
+  }
   problem.kind = problemKind(problem);
   return problem;
+}
+
+function sanitizeConvertProblem(raw) {
+  const { choices, answerText, text, key } = raw;
+  if (![answerText, text, key].every((value) => typeof value === "string")) return null;
+  if (!Array.isArray(choices) || choices.length !== 4) return null;
+  if (!choices.every((choice) => typeof choice === "string") || !choices.includes(answerText)) return null;
+  return {
+    a: Number(raw.a),
+    b: Number(raw.b),
+    op: "=",
+    answer: Number(raw.answer),
+    answerText,
+    choices: [...choices],
+    text,
+    key,
+    retry: Boolean(raw.retry),
+    kind: "convert",
+  };
 }
 
 function defaultSettings() {
   return {
     integers: { op: "mix", level: "easy", zeros: 0 },
     decimals: { op: "mix", level: "easy", zeros: 0 },
+    fracSame: { op: "mix", numRange: "easy", denRange: "easy" },
+    fracDiff: { op: "mix", numRange: "easy", denRange: "easy" },
+    convert: { level: "easy", percent: "whole" },
   };
 }
 
@@ -63,18 +93,30 @@ function sanitizeOp(value) {
   return value === "mul" || value === "div" ? value : "mix";
 }
 
+function sanitizeFracOp(value) {
+  return value === "add" || value === "sub" ? value : "mix";
+}
+
+function sanitizePercent(value) {
+  return value === "decimal" ? "decimal" : "whole";
+}
+
 function sanitizeLevel(value) {
   return value in LEVELS ? value : "easy";
 }
 
-const KINDS = ["integers", "decimals"];
+const KINDS = ["integers", "decimals", "fracSame", "fracDiff", "convert"];
+const FRACTION_KINDS = ["fracSame", "fracDiff"];
 
 function sanitizeTracks(parsed) {
   if (Array.isArray(parsed.tracks)) {
-    const tracks = KINDS.filter((kind) => parsed.tracks.includes(kind));
+    // "fractions" was one track with a Same/Different switch before it was split in two.
+    const legacy = parsed.settings?.fractions?.denom === "diff" ? "fracDiff" : "fracSame";
+    const wanted = parsed.tracks.map((kind) => (kind === "fractions" ? legacy : kind));
+    const tracks = KINDS.filter((kind) => wanted.includes(kind));
     if (tracks.length) return tracks;
   }
-  if (parsed.track === "both") return [...KINDS];
+  if (parsed.track === "both") return ["integers", "decimals"];
   if (parsed.track === "decimals") return ["decimals"];
   return ["integers"];
 }
@@ -84,7 +126,10 @@ function includedKinds() {
 }
 
 function problemKind(problem) {
-  if (problem.kind === "decimals" || problem.kind === "integers") return problem.kind;
+  if (KINDS.includes(problem.kind)) return problem.kind;
+  if (typeof problem.text === "string" && problem.text.includes("/")) {
+    return problem.sameDen ? "fracSame" : "fracDiff";
+  }
   return /[.]/.test(problem.text) ? "decimals" : "integers";
 }
 
@@ -97,6 +142,14 @@ function loadSettings(parsed) {
     settings.decimals.op = sanitizeOp(parsed.settings.decimals?.op);
     settings.decimals.level = sanitizeLevel(parsed.settings.decimals?.level);
     settings.decimals.zeros = sanitizeZeros(parsed.settings.decimals?.zeros);
+    for (const kind of FRACTION_KINDS) {
+      const source = parsed.settings[kind] ?? parsed.settings.fractions;
+      settings[kind].op = sanitizeFracOp(source?.op);
+      settings[kind].numRange = sanitizeLevel(source?.numRange);
+      settings[kind].denRange = sanitizeLevel(source?.denRange);
+    }
+    settings.convert.level = sanitizeLevel(parsed.settings.convert?.level);
+    settings.convert.percent = sanitizePercent(parsed.settings.convert?.percent);
     return { tracks: sanitizeTracks(parsed), settings };
   }
   const level = sanitizeLevel(parsed.level);
@@ -178,11 +231,21 @@ function sanitizeMisses(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
     .map((item) => {
-      const answer = Number(item?.answer);
+      const answer =
+        typeof item?.answer === "string" && item.answer.trim() !== ""
+          ? item.answer.trim()
+          : Number(item?.answer);
       const at = Number(item?.at);
-      const given = item?.given == null ? null : Number(item.given);
-      if (!Number.isFinite(answer) || !Number.isFinite(at)) return null;
-      if (given !== null && !Number.isFinite(given)) return null;
+      const given =
+        item?.given == null
+          ? null
+          : typeof item.given === "string" && item.given.trim() !== ""
+            ? item.given.trim()
+            : Number(item.given);
+      if ((typeof answer !== "string" && !Number.isFinite(answer)) || !Number.isFinite(at)) {
+        return null;
+      }
+      if (given !== null && typeof given !== "string" && !Number.isFinite(given)) return null;
       if (typeof item.label !== "string" || typeof item.key !== "string") return null;
       return { key: item.key, label: item.label, answer, given, at };
     })
@@ -200,7 +263,12 @@ function saveProgress() {
     stats: state.stats,
     misses: state.misses,
   };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Storage may be unavailable (private mode, quota, blocked cookies).
+    // Keep practicing in-memory instead of breaking the game flow.
+  }
 }
 
 const saved = loadProgress();
@@ -233,6 +301,7 @@ const els = {
   correct: document.getElementById("stat-correct"),
   streak: document.getElementById("stat-streak"),
   keypad: document.getElementById("keypad"),
+  choices: document.getElementById("choices"),
   reset: document.getElementById("reset-stats"),
   openMisses: document.getElementById("open-misses"),
   closeMisses: document.getElementById("close-misses"),
@@ -275,7 +344,7 @@ function recordMiss(problem, given) {
   state.misses.unshift({
     key: problem.key,
     label: problemLabel(problem),
-    answer: problem.answer,
+    answer: problem.answerText ?? problem.answer,
     given,
     at: Date.now(),
   });
@@ -372,14 +441,14 @@ function pickOp(kind) {
 }
 
 function makeDecimalProblem() {
-  const max = LEVELS[state.settings.decimals.level].max;
-  let left = randInt(1, max);
-  let right = randInt(1, max);
+  const { min, max } = LEVELS[state.settings.decimals.level];
+  let left = min > 9 ? randInt(1, 9) : randInt(min, max);
+  let right = randInt(min, max);
   let shifts = decimalShiftChoices(left, right);
   let guard = 0;
   while (shifts.length === 0 && guard < 20) {
-    left = randInt(1, max);
-    right = randInt(1, max);
+    left = min > 9 ? randInt(1, 9) : randInt(min, max);
+    right = randInt(min, max);
     shifts = decimalShiftChoices(left, right);
     guard += 1;
   }
@@ -421,10 +490,10 @@ function makeDecimalProblem() {
 }
 
 function makeIntegerProblem() {
-  const max = LEVELS[state.settings.integers.level].max;
+  const { min, max } = LEVELS[state.settings.integers.level];
   const op = pickOp("integers");
-  const a = randInt(1, max);
-  const b = randInt(1, max);
+  const a = randInt(min, max);
+  const b = randInt(min, max);
 
   if (op === "×") {
     return {
@@ -509,42 +578,239 @@ function padProblem(problem, kind) {
   return problem;
 }
 
+function gcd(a, b) {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x || 1;
+}
+
+function lcm(a, b) {
+  return (a * b) / gcd(a, b);
+}
+
+function formatFraction(num, den) {
+  if (num === 0) return "0";
+  const g = gcd(num, den);
+  const n = num / g;
+  const d = den / g;
+  return d === 1 ? String(n) : `${n}/${d}`;
+}
+
+function makeFractionProblem(kind) {
+  const setup = state.settings[kind];
+  const op =
+    setup.op === "add" ? "+" : setup.op === "sub" ? "−" : Math.random() < 0.5 ? "+" : "−";
+  const numBounds = LEVELS[setup.numRange];
+  const denBounds = LEVELS[setup.denRange];
+  const denMin = Math.max(2, denBounds.min);
+  const denMax = denBounds.max;
+
+  let d1 = randInt(denMin, denMax);
+  let d2 = d1;
+  if (kind === "fracDiff") {
+    let guard = 0;
+    do {
+      d2 = randInt(denMin, denMax);
+      guard += 1;
+    } while (d2 === d1 && guard < 20);
+    if (d2 === d1) d2 = d1 < denMax ? d1 + 1 : d1 - 1;
+  }
+
+  let n1 = randInt(numBounds.min, numBounds.max);
+  let n2 = randInt(numBounds.min, numBounds.max);
+  if (op === "−") {
+    let subGuard = 0;
+    while (n1 * d2 === n2 * d1 && subGuard < 20) {
+      n1 = randInt(numBounds.min, numBounds.max);
+      n2 = randInt(numBounds.min, numBounds.max);
+      subGuard += 1;
+    }
+    if (n1 * d2 < n2 * d1) {
+      [n1, d1, n2, d2] = [n2, d2, n1, d1];
+    }
+  }
+
+  const rawNum = op === "+" ? n1 * d2 + n2 * d1 : n1 * d2 - n2 * d1;
+  const rawDen = d1 * d2;
+  const g = gcd(rawNum, rawDen);
+  const answerNum = rawNum / g;
+  const answerDen = rawDen / g;
+  const answerText = formatFraction(answerNum, answerDen);
+
+  return {
+    a: n1 / d1,
+    b: n2 / d2,
+    op,
+    answer: answerNum / answerDen,
+    answerNum,
+    answerDen,
+    answerText,
+    sameDen: d1 === d2,
+    text: `${n1}/${d1} ${op} ${n2}/${d2} = ?`,
+    key: `${op}-${n1}/${d1}-${n2}/${d2}`,
+  };
+}
+
+const CONVERT_DENOMS = { easy: [2, 4, 5], medium: [8, 10], hard: [20, 25, 40, 50] };
+const CONVERT_FORMS = ["fraction", "percent", "division"];
+
+function shuffled(items) {
+  const list = [...items];
+  for (let i = list.length - 1; i > 0; i -= 1) {
+    const j = randInt(0, i);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+function formatConversion(form, num, den) {
+  if (form === "percent") return `${(num * 100) / den}%`;
+  return form === "division" ? `${num} ÷ ${den}` : `${num}/${den}`;
+}
+
+function properFractions(denoms) {
+  const list = [];
+  for (const den of denoms) {
+    for (let num = 1; num < den; num += 1) {
+      if (gcd(num, den) === 1) list.push([num, den]);
+    }
+  }
+  return list;
+}
+
+function makeConvertProblem() {
+  const { level, percent } = state.settings.convert;
+  const [from, to] = shuffled(CONVERT_FORMS);
+  const wholeOnly = percent === "whole" && (from === "percent" || to === "percent");
+  const facts = properFractions(CONVERT_DENOMS[level]).filter(
+    ([n, d]) => !wholeOnly || (n * 100) % d === 0,
+  );
+  const [num, den] = facts[randInt(0, facts.length - 1)];
+
+  // Common mistakes first: 3/4 read as 34% or 4%, or flipped to 4/3.
+  const traps = [];
+  if (to === "percent") {
+    traps.push([den, 100], [num, 100]);
+    if (den < 10) traps.push([num * 10 + den, 100]);
+  } else if (num > 1) {
+    traps.push([den, num]);
+  }
+  const near = [num - 2, num - 1, num + 1, num + 2]
+    .filter((n) => n > 0 && n < den)
+    .map((n) => [n, den]);
+  const candidates = [
+    ...shuffled(traps).slice(0, 1),
+    ...shuffled(near).slice(0, 2),
+    ...shuffled(facts),
+  ];
+
+  // Every option has a different value, so exactly one is right.
+  const picked = [[num, den]];
+  for (const [n, d] of candidates) {
+    if (picked.length === 4) break;
+    if (picked.every(([pn, pd]) => pn * d !== n * pd)) picked.push([n, d]);
+  }
+
+  const fromText = formatConversion(from, num, den);
+  return {
+    a: num,
+    b: den,
+    op: "=",
+    answer: num / den,
+    answerText: formatConversion(to, num, den),
+    choices: picked.map(([n, d]) => formatConversion(to, n, d)),
+    text: `${fromText} = ?`,
+    key: `convert-${to}-${fromText}`,
+  };
+}
+
 function makeProblem() {
   const kinds = includedKinds();
   const kind = kinds[randInt(0, kinds.length - 1)];
+  if (FRACTION_KINDS.includes(kind) || kind === "convert") {
+    const problem = kind === "convert" ? makeConvertProblem() : makeFractionProblem(kind);
+    problem.kind = kind;
+    return problem;
+  }
   const problem = kind === "decimals" ? makeDecimalProblem() : makeIntegerProblem();
   problem.kind = kind;
   return padProblem(problem, kind);
 }
 
-function factorSize(token, padded) {
+function tokenInRange(token, padded, maxZeros, min, max) {
   const text = String(token);
   const tenth = text.match(/^0\.(\d)$/);
-  if (tenth) return Number(tenth[1]);
-  if (!/^\d+$/.test(text)) return null;
-  if (!padded) return Number(text);
-  const stripped = text.replace(/0+$/, "");
-  return stripped ? Number(stripped) : null;
+  if (tenth) {
+    const n = Number(tenth[1]);
+    return n >= min && n <= max;
+  }
+  if (!/^\d+$/.test(text)) return false;
+  let value = Number(text);
+  const limit = padded ? maxZeros : 0;
+  for (let k = 0; k <= limit; k += 1) {
+    if (value >= min && value <= max) return true;
+    if (value % 10 !== 0) break;
+    value /= 10;
+  }
+  return false;
 }
 
 function matchesActiveSetup(problem) {
   if (!problem || !includedKinds().includes(problem.kind)) return false;
   const setup = state.settings[problem.kind];
   if (!setup) return false;
+  if (problem.kind === "convert") {
+    if (setup.percent === "whole" && [problem.text, ...problem.choices].some((item) => item.includes("."))) {
+      return false;
+    }
+    return CONVERT_DENOMS[setup.level].includes(problem.b);
+  }
+  if (FRACTION_KINDS.includes(problem.kind)) {
+    if (setup.op === "add" && problem.op !== "+") return false;
+    if (setup.op === "sub" && problem.op !== "−") return false;
+    const match = problem.text.match(/^(\d+)\/(\d+) [+\u2212] (\d+)\/(\d+) = \?$/);
+    if (!match) return false;
+    const [, n1, d1, n2, d2] = match.map(Number);
+    const numBounds = LEVELS[setup.numRange];
+    const denBounds = LEVELS[setup.denRange];
+    const denMin = Math.max(2, denBounds.min);
+    return (
+      n1 >= numBounds.min &&
+      n1 <= numBounds.max &&
+      n2 >= numBounds.min &&
+      n2 <= numBounds.max &&
+      d1 >= denMin &&
+      d1 <= denBounds.max &&
+      d2 >= denMin &&
+      d2 <= denBounds.max
+    );
+  }
   if (problem.padded && (problem.zeroCount || 2) > setup.zeros) return false;
   if (setup.op === "mul" && problem.op !== "×") return false;
   if (setup.op === "div" && problem.op !== "÷") return false;
-  const max = LEVELS[setup.level].max;
+  const { min, max } = LEVELS[setup.level];
+  const maxZeros = problem.padded ? problem.zeroCount || 2 : 0;
   const body = problem.text.replace(" = ?", "");
   const [left, right] = body.split(` ${problem.op} `);
-  if (problem.op === "×") {
-    const a = factorSize(left, problem.padded);
-    const b = factorSize(right, problem.padded);
-    return a != null && b != null && a <= max && b <= max;
+  const first = problem.op === "×" ? left : right;
+  const second = problem.op === "×" ? right : problem.answer;
+  if (problem.kind === "decimals" && min > 9) {
+    return (
+      (tokenInRange(first, problem.padded, maxZeros, 1, 9) &&
+        tokenInRange(second, problem.padded, maxZeros, min, max)) ||
+      (tokenInRange(first, problem.padded, maxZeros, min, max) &&
+        tokenInRange(second, problem.padded, maxZeros, 1, 9))
+    );
   }
-  const divisor = factorSize(right, problem.padded);
-  const other = factorSize(problem.answer, problem.padded);
-  return divisor != null && other != null && divisor <= max && other <= max;
+  return (
+    tokenInRange(first, problem.padded, maxZeros, min, max) &&
+    tokenInRange(second, problem.padded, maxZeros, min, max)
+  );
 }
 
 function nextDueRetry() {
@@ -616,6 +882,31 @@ function pauseQuestionTimer() {
   clearQuestionTimer();
 }
 
+function renderChoices(problem) {
+  const isChoice = problem.kind === "convert";
+  els.form.hidden = isChoice;
+  els.keypad.hidden = isChoice;
+  els.choices.hidden = !isChoice;
+  els.choices.replaceChildren(
+    ...(isChoice ? shuffled(problem.choices) : []).map((choice) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "choice";
+      btn.dataset.choice = choice;
+      btn.textContent = choice;
+      return btn;
+    }),
+  );
+}
+
+function markChoices(problem, given) {
+  for (const btn of els.choices.children) {
+    btn.disabled = true;
+    btn.classList.toggle("is-right", btn.dataset.choice === problem.answerText);
+    btn.classList.toggle("is-wrong", btn.dataset.choice === given && given !== problem.answerText);
+  }
+}
+
 function showProblem(problem) {
   window.clearTimeout(state.nextTimer);
   state.locked = false;
@@ -627,6 +918,7 @@ function showProblem(problem) {
   els.feedback.className = "feedback";
   els.card.classList.remove("is-good", "is-bad");
   els.answer.value = "";
+  renderChoices(problem);
   suppressSystemKeyboard();
   startQuestionTimer();
   saveProgress();
@@ -662,6 +954,7 @@ function finishRound(ok, given) {
   window.clearTimeout(state.nextTimer);
 
   const problem = state.current;
+  if (problem.kind === "convert") markChoices(problem, given);
   state.stats.total += 1;
   if (ok) {
     state.stats.correct += 1;
@@ -679,13 +972,24 @@ function finishRound(ok, given) {
     );
   }
 
-  const upcoming = pickNextProblem();
+  let upcoming;
+  try {
+    upcoming = pickNextProblem();
+  } catch {
+    try {
+      upcoming = freshProblem();
+    } catch {
+      upcoming = problem;
+    }
+  }
   state.current = upcoming;
   state.lastPrompt = upcoming.text;
   saveProgress();
   renderStats();
 
-  state.nextTimer = window.setTimeout(() => showProblem(upcoming), ok ? 650 : 900);
+  // A missed choice question stays up longer so the highlighted answer can be read.
+  const missDelay = problem.kind === "convert" ? 1800 : 900;
+  state.nextTimer = window.setTimeout(() => showProblem(upcoming), ok ? 650 : missDelay);
 }
 
 function timeUp() {
@@ -694,19 +998,51 @@ function timeUp() {
 }
 
 function submitAnswer() {
-  if (state.locked) return;
+  if (state.locked || state.current?.kind === "convert") return;
   const raw = els.answer.value.trim();
   if (raw === "") return;
+  const problem = state.current;
+  if (raw.includes("/")) {
+    const parts = raw.split("/");
+    if (parts.length !== 2 || !/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1])) return;
+    const num = Number(parts[0]);
+    const den = Number(parts[1]);
+    if (den === 0) return;
+    const ok =
+      problem.answerNum != null && problem.answerDen != null
+        ? num * problem.answerDen === problem.answerNum * den
+        : numbersMatch(num / den, problem.answer);
+    finishRound(ok, raw);
+    return;
+  }
   const value = Number(raw);
   if (!Number.isFinite(value)) return;
-  finishRound(numbersMatch(value, state.current.answer), value);
+  if (FRACTION_KINDS.includes(problem.kind) && problem.answerNum != null && problem.answerDen != null) {
+    const ok = Number.isInteger(value)
+      ? value * problem.answerDen === problem.answerNum
+      : numbersMatch(value, problem.answer);
+    finishRound(ok, raw);
+    return;
+  }
+  finishRound(numbersMatch(value, problem.answer), value);
 }
 
-const OP_LABELS = { mix: "Mix", mul: "Multiply", div: "Divide" };
-const LEVEL_LABELS = { easy: "Easy 1–5", medium: "Medium 1–9", hard: "Hard 1–12" };
+const OP_LABELS = { mix: "Mix", mul: "Multiply", div: "Divide", add: "Add", sub: "Subtract" };
+const LEVEL_LABELS = { easy: "1–5", medium: "6–9", hard: "10–12" };
+const FRACTION_LABELS = { fracSame: "Same denominator", fracDiff: "Different denominators" };
+const DEN_RANGE_LABELS = { easy: "2–5", medium: "6–9", hard: "10–12" };
+
+const CONVERT_LABELS = { easy: "2–5", medium: "8–10", hard: "20–50" };
 
 function describeSetup(kind) {
   const setup = state.settings[kind];
+  if (kind === "convert") {
+    const percent = setup.percent === "decimal" ? "With decimals" : "No decimals";
+    return `Convert · Denominators ${CONVERT_LABELS[setup.level]} · ${percent}`;
+  }
+  if (FRACTION_KINDS.includes(kind)) {
+    return `${FRACTION_LABELS[kind]} · ${OP_LABELS[setup.op]} · ${LEVEL_LABELS[setup.numRange]}/${DEN_RANGE_LABELS[setup.denRange]}`;
+  }
   const name = kind === "decimals" ? "Decimals" : "Integers";
   const zeros = setup.zeros ? ` · ${setup.zeros === 1 ? "1 zero" : "2 zeros"}` : "";
   return `${name} · ${OP_LABELS[setup.op]} · ${LEVEL_LABELS[setup.level]}${zeros}`;
@@ -733,6 +1069,15 @@ function syncPills() {
   });
   document.querySelectorAll("[data-zeros]").forEach((el) => {
     el.classList.toggle("is-on", Number(el.dataset.zeros) === state.settings[el.dataset.setting].zeros);
+  });
+  document.querySelectorAll("[data-percent]").forEach((el) => {
+    el.classList.toggle("is-on", state.settings[el.dataset.setting].percent === el.dataset.percent);
+  });
+  document.querySelectorAll("[data-num-range]").forEach((el) => {
+    el.classList.toggle("is-on", state.settings[el.dataset.setting].numRange === el.dataset.numRange);
+  });
+  document.querySelectorAll("[data-den-range]").forEach((el) => {
+    el.classList.toggle("is-on", state.settings[el.dataset.setting].denRange === el.dataset.denRange);
   });
   renderSetup();
 }
@@ -775,6 +1120,30 @@ document.querySelectorAll("[data-zeros]").forEach((btn) => {
   });
 });
 
+document.querySelectorAll("[data-percent]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.settings[btn.dataset.setting].percent = sanitizePercent(btn.dataset.percent);
+    syncPills();
+    saveProgress();
+  });
+});
+
+document.querySelectorAll("[data-num-range]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.settings[btn.dataset.setting].numRange = sanitizeLevel(btn.dataset.numRange);
+    syncPills();
+    saveProgress();
+  });
+});
+
+document.querySelectorAll("[data-den-range]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.settings[btn.dataset.setting].denRange = sanitizeLevel(btn.dataset.denRange);
+    syncPills();
+    saveProgress();
+  });
+});
+
 function openSettings() {
   if (state.settingsOpen) return;
   state.settingsOpen = true;
@@ -782,6 +1151,9 @@ function openSettings() {
     tracks: state.tracks.join(","),
     integers: { ...state.settings.integers },
     decimals: { ...state.settings.decimals },
+    fracSame: { ...state.settings.fracSame },
+    fracDiff: { ...state.settings.fracDiff },
+    convert: { ...state.settings.convert },
     fresh: state.locked,
   };
   if (state.locked) {
@@ -803,7 +1175,10 @@ function closeSettings() {
         (kind) =>
           previous[kind].op !== state.settings[kind].op ||
           previous[kind].level !== state.settings[kind].level ||
-          previous[kind].zeros !== state.settings[kind].zeros,
+          previous[kind].zeros !== state.settings[kind].zeros ||
+          previous[kind].percent !== state.settings[kind].percent ||
+          previous[kind].numRange !== state.settings[kind].numRange ||
+          previous[kind].denRange !== state.settings[kind].denRange,
       ));
   state.settingsOpen = false;
   state.settingsReturn = null;
@@ -844,13 +1219,28 @@ els.keypad.addEventListener("click", (event) => {
   } else if (key === "back") {
     els.answer.value = els.answer.value.slice(0, -1);
   } else if (key === ".") {
-    if (!els.answer.value.includes(".")) {
+    if (!els.answer.value.includes(".") && !els.answer.value.includes("/")) {
       els.answer.value = els.answer.value === "" ? "0." : `${els.answer.value}.`;
+    }
+  } else if (key === "/") {
+    if (
+      els.answer.value !== "" &&
+      !els.answer.value.includes("/") &&
+      !els.answer.value.includes(".") &&
+      els.answer.value.length < 7
+    ) {
+      els.answer.value += "/";
     }
   } else if (els.answer.value.length < 8) {
     els.answer.value += key;
   }
   suppressSystemKeyboard();
+});
+
+els.choices.addEventListener("click", (event) => {
+  const btn = event.target.closest("button");
+  if (!btn || state.locked || state.current?.kind !== "convert") return;
+  finishRound(btn.dataset.choice === state.current.answerText, btn.dataset.choice);
 });
 
 function suppressSystemKeyboard() {
