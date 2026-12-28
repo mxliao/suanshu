@@ -4,7 +4,8 @@ const LEVELS = {
   hard: { min: 10, max: 12, label: "10–12" },
 };
 
-const QUESTION_MS = 30000;
+const TIME_CHOICES = [15, 30, 60, 90, 120];
+const DEFAULT_SECONDS = 30;
 const STORAGE_KEY = "suanshu-progress-v2";
 const LEGACY_STATS_KEY = "suanshu-stats-v1";
 
@@ -23,6 +24,15 @@ function isOralDecimalProblem(problem) {
   return isPlainFactor(right);
 }
 
+// Decimal division with extra zeros used to store some wrong answers.
+function hasWrongAnswer(label, answer) {
+  const match = label.match(/^([\d.]+) ([×÷]) ([\d.]+)(?: = \?)?$/);
+  if (!match || typeof answer !== "number") return false;
+  const left = Number(match[1]);
+  const right = Number(match[3]);
+  return Math.abs((match[2] === "×" ? left * right : left / right) - answer) > 1e-6;
+}
+
 function sanitizeProblem(raw) {
   if (!raw || typeof raw !== "object") return null;
   const a = Number(raw.a);
@@ -30,7 +40,11 @@ function sanitizeProblem(raw) {
   const answer = Number(raw.answer);
   if (![a, b, answer].every(Number.isFinite)) return null;
   if (raw.kind === "convert") return sanitizeConvertProblem(raw);
-  if (raw.op !== "×" && raw.op !== "÷" && raw.op !== "+" && raw.op !== "−") return null;
+  if (raw.kind === "simplify") {
+    if (raw.op !== "=" || !Number.isInteger(raw.answerNum) || !(raw.answerDen > 0)) return null;
+  } else if (!["×", "÷", "+", "−"].includes(raw.op)) {
+    return null;
+  }
   const problem = {
     a,
     b,
@@ -50,6 +64,10 @@ function sanitizeProblem(raw) {
       typeof raw.answerText === "string" ? raw.answerText : formatFraction(raw.answerNum, raw.answerDen);
     problem.sameDen = Boolean(raw.sameDen);
   }
+  if (Array.isArray(raw.factors) && raw.factors.length === 2 && raw.factors.every(Number.isInteger)) {
+    problem.factors = [...raw.factors];
+  }
+  if (hasWrongAnswer(problem.text, answer)) return null;
   problem.kind = problemKind(problem);
   return problem;
 }
@@ -75,12 +93,18 @@ function sanitizeConvertProblem(raw) {
 
 function defaultSettings() {
   return {
-    integers: { op: "mix", level: "easy", zeros: 0 },
-    decimals: { op: "mix", level: "easy", zeros: 0 },
-    fracSame: { op: "mix", numRange: "easy", denRange: "easy" },
-    fracDiff: { op: "mix", numRange: "easy", denRange: "easy" },
-    convert: { level: "easy", percent: "whole" },
+    integers: { op: "mix", level: ["easy"], zeros: 0, seconds: DEFAULT_SECONDS },
+    decimals: { op: "mix", level: ["easy"], zeros: 0, seconds: DEFAULT_SECONDS },
+    fracSame: { op: "mix", numRange: ["easy"], denRange: ["easy"], seconds: DEFAULT_SECONDS },
+    fracDiff: { op: "mix", numRange: ["easy"], denRange: ["easy"], seconds: DEFAULT_SECONDS },
+    simplify: { level: ["easy"], denRange: ["easy"], seconds: DEFAULT_SECONDS },
+    convert: { level: ["easy"], percent: "whole", seconds: DEFAULT_SECONDS },
   };
+}
+
+function sanitizeSeconds(value) {
+  const seconds = Number(value);
+  return TIME_CHOICES.includes(seconds) ? seconds : DEFAULT_SECONDS;
 }
 
 function sanitizeZeros(value) {
@@ -101,11 +125,22 @@ function sanitizePercent(value) {
   return value === "decimal" ? "decimal" : "whole";
 }
 
-function sanitizeLevel(value) {
-  return value in LEVELS ? value : "easy";
+// Ranges are lists, so several can be on at once. Older saves hold a single string.
+function sanitizeRanges(value) {
+  const chosen = Array.isArray(value) ? value : [value];
+  const ranges = Object.keys(LEVELS).filter((key) => chosen.includes(key));
+  return ranges.length ? ranges : ["easy"];
 }
 
-const KINDS = ["integers", "decimals", "fracSame", "fracDiff", "convert"];
+function rangeNumbers(ranges, lowest = 1) {
+  const numbers = [];
+  for (const key of ranges) {
+    for (let n = Math.max(lowest, LEVELS[key].min); n <= LEVELS[key].max; n += 1) numbers.push(n);
+  }
+  return numbers;
+}
+
+const KINDS = ["integers", "decimals", "fracSame", "fracDiff", "simplify", "convert"];
 const FRACTION_KINDS = ["fracSame", "fracDiff"];
 
 function sanitizeTracks(parsed) {
@@ -137,22 +172,25 @@ function loadSettings(parsed) {
   const settings = defaultSettings();
   if (parsed.settings?.integers || parsed.settings?.decimals) {
     settings.integers.op = sanitizeOp(parsed.settings.integers?.op);
-    settings.integers.level = sanitizeLevel(parsed.settings.integers?.level);
+    settings.integers.level = sanitizeRanges(parsed.settings.integers?.level);
     settings.integers.zeros = sanitizeZeros(parsed.settings.integers?.zeros);
     settings.decimals.op = sanitizeOp(parsed.settings.decimals?.op);
-    settings.decimals.level = sanitizeLevel(parsed.settings.decimals?.level);
+    settings.decimals.level = sanitizeRanges(parsed.settings.decimals?.level);
     settings.decimals.zeros = sanitizeZeros(parsed.settings.decimals?.zeros);
     for (const kind of FRACTION_KINDS) {
       const source = parsed.settings[kind] ?? parsed.settings.fractions;
       settings[kind].op = sanitizeFracOp(source?.op);
-      settings[kind].numRange = sanitizeLevel(source?.numRange);
-      settings[kind].denRange = sanitizeLevel(source?.denRange);
+      settings[kind].numRange = sanitizeRanges(source?.numRange);
+      settings[kind].denRange = sanitizeRanges(source?.denRange);
     }
-    settings.convert.level = sanitizeLevel(parsed.settings.convert?.level);
+    settings.simplify.level = sanitizeRanges(parsed.settings.simplify?.level);
+    settings.simplify.denRange = sanitizeRanges(parsed.settings.simplify?.denRange);
+    settings.convert.level = sanitizeRanges(parsed.settings.convert?.level);
     settings.convert.percent = sanitizePercent(parsed.settings.convert?.percent);
+    for (const kind of KINDS) settings[kind].seconds = sanitizeSeconds(parsed.settings[kind]?.seconds);
     return { tracks: sanitizeTracks(parsed), settings };
   }
-  const level = sanitizeLevel(parsed.level);
+  const level = sanitizeRanges(parsed.level);
   if (parsed.mode === "dec") {
     settings.decimals.level = level;
     return { tracks: ["decimals"], settings };
@@ -247,6 +285,7 @@ function sanitizeMisses(raw) {
       }
       if (given !== null && typeof given !== "string" && !Number.isFinite(given)) return null;
       if (typeof item.label !== "string" || typeof item.key !== "string") return null;
+      if (hasWrongAnswer(item.label, answer)) return null;
       return { key: item.key, label: item.label, answer, given, at };
     })
     .filter(Boolean)
@@ -283,7 +322,7 @@ const state = {
   nextTimer: 0,
   tickTimer: 0,
   deadline: 0,
-  remainingMs: QUESTION_MS,
+  remainingMs: DEFAULT_SECONDS * 1000,
   settingsOpen: false,
   settingsReturn: null,
   stats: saved.stats,
@@ -316,7 +355,6 @@ const els = {
   settings: document.getElementById("settings"),
   openSettings: document.getElementById("open-settings"),
   closeSettings: document.getElementById("close-settings"),
-  practiceSetup: document.getElementById("practice-setup"),
 };
 
 function renderStats() {
@@ -409,6 +447,10 @@ function randInt(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
+function pick(list) {
+  return list[randInt(0, list.length - 1)];
+}
+
 function round2(value) {
   return Math.round(value * 100) / 100;
 }
@@ -440,22 +482,17 @@ function pickOp(kind) {
   return Math.random() < 0.5 ? "×" : "÷";
 }
 
+function singleDigits(numbers) {
+  const small = numbers.filter((n) => n <= 9);
+  return small.length ? small : [1, 2, 3, 4, 5, 6, 7, 8, 9];
+}
+
 function makeDecimalProblem() {
-  const { min, max } = LEVELS[state.settings.decimals.level];
-  let left = min > 9 ? randInt(1, 9) : randInt(min, max);
-  let right = randInt(min, max);
-  let shifts = decimalShiftChoices(left, right);
-  let guard = 0;
-  while (shifts.length === 0 && guard < 20) {
-    left = min > 9 ? randInt(1, 9) : randInt(min, max);
-    right = randInt(min, max);
-    shifts = decimalShiftChoices(left, right);
-    guard += 1;
-  }
-  if (shifts.length === 0) {
-    left = randInt(1, Math.min(9, max));
-    shifts = decimalShiftChoices(left, right);
-  }
+  const numbers = rangeNumbers(state.settings.decimals.level);
+  const right = pick(numbers);
+  // One side must be a single digit so it can become a tenth.
+  const left = pick(right > 9 ? singleDigits(numbers) : numbers);
+  const shifts = decimalShiftChoices(left, right);
   const [leftPlaces, rightPlaces] = shifts[randInt(0, shifts.length - 1)];
   const leftText = formatScaled(left, leftPlaces);
   const rightText = formatScaled(right, rightPlaces);
@@ -471,6 +508,7 @@ function makeDecimalProblem() {
       b: Number(bText),
       op: "×",
       answer: Number(productText),
+      factors: [left, right],
       text: `${aText} × ${bText} = ?`,
       key: `×-${aText}-${bText}`,
     };
@@ -484,16 +522,17 @@ function makeDecimalProblem() {
     b: Number(divisorText),
     op: "÷",
     answer: Number(answerText),
+    factors: [left, right],
     text: `${productText} ÷ ${divisorText} = ?`,
     key: `÷-${productText}-${divisorText}`,
   };
 }
 
 function makeIntegerProblem() {
-  const { min, max } = LEVELS[state.settings.integers.level];
+  const numbers = rangeNumbers(state.settings.integers.level);
   const op = pickOp("integers");
-  const a = randInt(min, max);
-  const b = randInt(min, max);
+  const a = pick(numbers);
+  const b = pick(numbers);
 
   if (op === "×") {
     return {
@@ -501,6 +540,7 @@ function makeIntegerProblem() {
       b,
       op,
       answer: a * b,
+      factors: [a, b],
       text: `${a} × ${b} = ?`,
       key: `×-${a}-${b}`,
     };
@@ -512,6 +552,7 @@ function makeIntegerProblem() {
     b,
     op,
     answer: a,
+    factors: [a, b],
     text: `${product} ÷ ${b} = ?`,
     key: `÷-${product}-${b}`,
   };
@@ -520,7 +561,9 @@ function makeIntegerProblem() {
 function appendZeros(text, count) {
   if (count === 0) return { text, multiplier: 1 };
   if (text.includes(".")) {
-    return { text: text.replace(/^0\./, "") + "0".repeat(count), multiplier: 10 ** (count + 1) };
+    const places = text.length - text.indexOf(".") - 1;
+    const digits = text.replace(".", "").replace(/^0+/, "");
+    return { text: digits + "0".repeat(count), multiplier: 10 ** (places + count) };
   }
   return { text: text + "0".repeat(count), multiplier: 10 ** count };
 }
@@ -561,8 +604,9 @@ function padProblem(problem, kind) {
     const left = appendZeros(leftText, z1);
     const right = appendZeros(rightText, z2);
     const scale = problem.op === "×" ? left.multiplier * right.multiplier : left.multiplier / right.multiplier;
-    const answer = round2(problem.answer * scale);
-    if (!answerIsNice(answer)) continue;
+    const exact = problem.answer * scale;
+    if (!answerIsNice(exact)) continue;
+    const answer = round2(exact);
     if (kind === "integers" && !Number.isInteger(answer)) continue;
     return {
       ...problem,
@@ -605,29 +649,18 @@ function makeFractionProblem(kind) {
   const setup = state.settings[kind];
   const op =
     setup.op === "add" ? "+" : setup.op === "sub" ? "−" : Math.random() < 0.5 ? "+" : "−";
-  const numBounds = LEVELS[setup.numRange];
-  const denBounds = LEVELS[setup.denRange];
-  const denMin = Math.max(2, denBounds.min);
-  const denMax = denBounds.max;
+  const nums = rangeNumbers(setup.numRange);
+  const dens = rangeNumbers(setup.denRange, 2);
 
-  let d1 = randInt(denMin, denMax);
-  let d2 = d1;
-  if (kind === "fracDiff") {
-    let guard = 0;
-    do {
-      d2 = randInt(denMin, denMax);
-      guard += 1;
-    } while (d2 === d1 && guard < 20);
-    if (d2 === d1) d2 = d1 < denMax ? d1 + 1 : d1 - 1;
-  }
-
-  let n1 = randInt(numBounds.min, numBounds.max);
-  let n2 = randInt(numBounds.min, numBounds.max);
+  let d1 = pick(dens);
+  let d2 = kind === "fracDiff" ? pick(dens.filter((den) => den !== d1)) : d1;
+  let n1 = pick(nums);
+  let n2 = pick(nums);
   if (op === "−") {
     let subGuard = 0;
     while (n1 * d2 === n2 * d1 && subGuard < 20) {
-      n1 = randInt(numBounds.min, numBounds.max);
-      n2 = randInt(numBounds.min, numBounds.max);
+      n1 = pick(nums);
+      n2 = pick(nums);
       subGuard += 1;
     }
     if (n1 * d2 < n2 * d1) {
@@ -687,7 +720,7 @@ function makeConvertProblem() {
   const { level, percent } = state.settings.convert;
   const [from, to] = shuffled(CONVERT_FORMS);
   const wholeOnly = percent === "whole" && (from === "percent" || to === "percent");
-  const facts = properFractions(CONVERT_DENOMS[level]).filter(
+  const facts = properFractions(CONVERT_DENOMS[pick(level)]).filter(
     ([n, d]) => !wholeOnly || (n * 100) % d === 0,
   );
   const [num, den] = facts[randInt(0, facts.length - 1)];
@@ -729,11 +762,35 @@ function makeConvertProblem() {
   };
 }
 
+function makeSimplifyProblem() {
+  const { level, denRange } = state.settings.simplify;
+  const facts = properFractions(rangeNumbers(denRange, 2));
+  const [num, den] = facts[randInt(0, facts.length - 1)];
+  const factor = pick(rangeNumbers(level, 2));
+  const shown = `${num * factor}/${den * factor}`;
+  return {
+    a: num * factor,
+    b: den * factor,
+    op: "=",
+    answer: num / den,
+    answerNum: num,
+    answerDen: den,
+    answerText: `${num}/${den}`,
+    text: `Simplify ${shown}`,
+    key: `simplify-${shown}`,
+  };
+}
+
 function makeProblem() {
   const kinds = includedKinds();
   const kind = kinds[randInt(0, kinds.length - 1)];
-  if (FRACTION_KINDS.includes(kind) || kind === "convert") {
-    const problem = kind === "convert" ? makeConvertProblem() : makeFractionProblem(kind);
+  if (FRACTION_KINDS.includes(kind) || kind === "convert" || kind === "simplify") {
+    const problem =
+      kind === "convert"
+        ? makeConvertProblem()
+        : kind === "simplify"
+          ? makeSimplifyProblem()
+          : makeFractionProblem(kind);
     problem.kind = kind;
     return problem;
   }
@@ -742,18 +799,14 @@ function makeProblem() {
   return padProblem(problem, kind);
 }
 
-function tokenInRange(token, padded, maxZeros, min, max) {
+function tokenInRange(token, maxZeros, numbers) {
   const text = String(token);
   const tenth = text.match(/^0\.(\d)$/);
-  if (tenth) {
-    const n = Number(tenth[1]);
-    return n >= min && n <= max;
-  }
+  if (tenth) return numbers.includes(Number(tenth[1]));
   if (!/^\d+$/.test(text)) return false;
   let value = Number(text);
-  const limit = padded ? maxZeros : 0;
-  for (let k = 0; k <= limit; k += 1) {
-    if (value >= min && value <= max) return true;
+  for (let k = 0; k <= maxZeros; k += 1) {
+    if (numbers.includes(value)) return true;
     if (value % 10 !== 0) break;
     value /= 10;
   }
@@ -764,11 +817,17 @@ function matchesActiveSetup(problem) {
   if (!problem || !includedKinds().includes(problem.kind)) return false;
   const setup = state.settings[problem.kind];
   if (!setup) return false;
+  if (problem.kind === "simplify") {
+    return (
+      rangeNumbers(setup.level, 2).includes(problem.b / problem.answerDen) &&
+      rangeNumbers(setup.denRange, 2).includes(problem.answerDen)
+    );
+  }
   if (problem.kind === "convert") {
     if (setup.percent === "whole" && [problem.text, ...problem.choices].some((item) => item.includes("."))) {
       return false;
     }
-    return CONVERT_DENOMS[setup.level].includes(problem.b);
+    return setup.level.some((key) => CONVERT_DENOMS[key].includes(problem.b));
   }
   if (FRACTION_KINDS.includes(problem.kind)) {
     if (setup.op === "add" && problem.op !== "+") return false;
@@ -776,41 +835,32 @@ function matchesActiveSetup(problem) {
     const match = problem.text.match(/^(\d+)\/(\d+) [+\u2212] (\d+)\/(\d+) = \?$/);
     if (!match) return false;
     const [, n1, d1, n2, d2] = match.map(Number);
-    const numBounds = LEVELS[setup.numRange];
-    const denBounds = LEVELS[setup.denRange];
-    const denMin = Math.max(2, denBounds.min);
-    return (
-      n1 >= numBounds.min &&
-      n1 <= numBounds.max &&
-      n2 >= numBounds.min &&
-      n2 <= numBounds.max &&
-      d1 >= denMin &&
-      d1 <= denBounds.max &&
-      d2 >= denMin &&
-      d2 <= denBounds.max
-    );
+    const nums = rangeNumbers(setup.numRange);
+    const dens = rangeNumbers(setup.denRange, 2);
+    return nums.includes(n1) && nums.includes(n2) && dens.includes(d1) && dens.includes(d2);
   }
   if (problem.padded && (problem.zeroCount || 2) > setup.zeros) return false;
   if (setup.op === "mul" && problem.op !== "×") return false;
   if (setup.op === "div" && problem.op !== "÷") return false;
-  const { min, max } = LEVELS[setup.level];
+  const numbers = rangeNumbers(setup.level);
+  if (problem.factors) {
+    const [x, y] = problem.factors;
+    if (problem.kind === "decimals" && numbers.every((n) => n > 9)) {
+      return (x <= 9 && numbers.includes(y)) || (y <= 9 && numbers.includes(x));
+    }
+    return numbers.includes(x) && numbers.includes(y);
+  }
   const maxZeros = problem.padded ? problem.zeroCount || 2 : 0;
   const body = problem.text.replace(" = ?", "");
   const [left, right] = body.split(` ${problem.op} `);
   const first = problem.op === "×" ? left : right;
   const second = problem.op === "×" ? right : problem.answer;
-  if (problem.kind === "decimals" && min > 9) {
-    return (
-      (tokenInRange(first, problem.padded, maxZeros, 1, 9) &&
-        tokenInRange(second, problem.padded, maxZeros, min, max)) ||
-      (tokenInRange(first, problem.padded, maxZeros, min, max) &&
-        tokenInRange(second, problem.padded, maxZeros, 1, 9))
-    );
+  const fits = (token, list) => tokenInRange(token, maxZeros, list);
+  if (problem.kind === "decimals" && numbers.every((n) => n > 9)) {
+    const small = singleDigits(numbers);
+    return (fits(first, small) && fits(second, numbers)) || (fits(first, numbers) && fits(second, small));
   }
-  return (
-    tokenInRange(first, problem.padded, maxZeros, min, max) &&
-    tokenInRange(second, problem.padded, maxZeros, min, max)
-  );
+  return fits(first, numbers) && fits(second, numbers);
 }
 
 function nextDueRetry() {
@@ -852,18 +902,23 @@ function clearQuestionTimer() {
   state.tickTimer = 0;
 }
 
+function questionMs(problem) {
+  return state.settings[problem.kind].seconds * 1000;
+}
+
 function renderTimer() {
+  const limitMs = questionMs(state.current);
   const remainingMs = Math.max(0, state.deadline - Date.now());
   const seconds = Math.ceil(remainingMs / 1000);
-  const low = seconds <= 10;
+  const low = remainingMs <= Math.min(10000, limitMs / 3);
   els.timer.textContent = String(seconds);
   els.timer.classList.toggle("is-low", low);
   els.timer.setAttribute("aria-label", `${seconds} seconds left`);
-  els.timerFill.style.transform = `scaleX(${remainingMs / QUESTION_MS})`;
+  els.timerFill.style.transform = `scaleX(${remainingMs / limitMs})`;
   els.timerFill.classList.toggle("is-low", low);
 }
 
-function startQuestionTimer(remainingMs = QUESTION_MS) {
+function startQuestionTimer(remainingMs = questionMs(state.current)) {
   clearQuestionTimer();
   state.remainingMs = remainingMs;
   state.deadline = Date.now() + remainingMs;
@@ -997,6 +1052,13 @@ function timeUp() {
   finishRound(false, null);
 }
 
+// Shows a message without ending the round, so the child can fix the answer.
+function nudge(message) {
+  els.feedback.className = "feedback";
+  els.feedback.textContent = message;
+  els.answer.value = "";
+}
+
 function submitAnswer() {
   if (state.locked || state.current?.kind === "convert") return;
   const raw = els.answer.value.trim();
@@ -1012,7 +1074,15 @@ function submitAnswer() {
       problem.answerNum != null && problem.answerDen != null
         ? num * problem.answerDen === problem.answerNum * den
         : numbersMatch(num / den, problem.answer);
+    if (ok && problem.kind === "simplify" && gcd(num, den) > 1) {
+      nudge(`${raw} is equal, but it can be simplified more`);
+      return;
+    }
     finishRound(ok, raw);
+    return;
+  }
+  if (problem.kind === "simplify" && raw.includes(".")) {
+    nudge("Type a fraction, like 3/4");
     return;
   }
   const value = Number(raw);
@@ -1027,29 +1097,10 @@ function submitAnswer() {
   finishRound(numbersMatch(value, problem.answer), value);
 }
 
-const OP_LABELS = { mix: "Mix", mul: "Multiply", div: "Divide", add: "Add", sub: "Subtract" };
-const LEVEL_LABELS = { easy: "1–5", medium: "6–9", hard: "10–12" };
-const FRACTION_LABELS = { fracSame: "Same denominator", fracDiff: "Different denominators" };
-const DEN_RANGE_LABELS = { easy: "2–5", medium: "6–9", hard: "10–12" };
+const RANGE_FIELDS = ["level", "numRange", "denRange"];
 
-const CONVERT_LABELS = { easy: "2–5", medium: "8–10", hard: "20–50" };
-
-function describeSetup(kind) {
-  const setup = state.settings[kind];
-  if (kind === "convert") {
-    const percent = setup.percent === "decimal" ? "With decimals" : "No decimals";
-    return `Convert · Denominators ${CONVERT_LABELS[setup.level]} · ${percent}`;
-  }
-  if (FRACTION_KINDS.includes(kind)) {
-    return `${FRACTION_LABELS[kind]} · ${OP_LABELS[setup.op]} · ${LEVEL_LABELS[setup.numRange]}/${DEN_RANGE_LABELS[setup.denRange]}`;
-  }
-  const name = kind === "decimals" ? "Decimals" : "Integers";
-  const zeros = setup.zeros ? ` · ${setup.zeros === 1 ? "1 zero" : "2 zeros"}` : "";
-  return `${name} · ${OP_LABELS[setup.op]} · ${LEVEL_LABELS[setup.level]}${zeros}`;
-}
-
-function renderSetup() {
-  els.practiceSetup.textContent = includedKinds().map(describeSetup).join("\n");
+function rangePills(field) {
+  return [...document.querySelectorAll("[data-setting]")].filter((el) => field in el.dataset);
 }
 
 function syncPills() {
@@ -1064,22 +1115,22 @@ function syncPills() {
   document.querySelectorAll("[data-op]").forEach((el) => {
     el.classList.toggle("is-on", state.settings[el.dataset.setting].op === el.dataset.op);
   });
-  document.querySelectorAll("[data-level]").forEach((el) => {
-    el.classList.toggle("is-on", state.settings[el.dataset.setting].level === el.dataset.level);
-  });
+  for (const field of RANGE_FIELDS) {
+    rangePills(field).forEach((el) => {
+      const on = state.settings[el.dataset.setting][field].includes(el.dataset[field]);
+      el.classList.toggle("is-on", on);
+      el.setAttribute("aria-pressed", String(on));
+    });
+  }
   document.querySelectorAll("[data-zeros]").forEach((el) => {
     el.classList.toggle("is-on", Number(el.dataset.zeros) === state.settings[el.dataset.setting].zeros);
+  });
+  document.querySelectorAll("[data-seconds]").forEach((el) => {
+    el.classList.toggle("is-on", Number(el.dataset.seconds) === state.settings[el.dataset.setting].seconds);
   });
   document.querySelectorAll("[data-percent]").forEach((el) => {
     el.classList.toggle("is-on", state.settings[el.dataset.setting].percent === el.dataset.percent);
   });
-  document.querySelectorAll("[data-num-range]").forEach((el) => {
-    el.classList.toggle("is-on", state.settings[el.dataset.setting].numRange === el.dataset.numRange);
-  });
-  document.querySelectorAll("[data-den-range]").forEach((el) => {
-    el.classList.toggle("is-on", state.settings[el.dataset.setting].denRange === el.dataset.denRange);
-  });
-  renderSetup();
 }
 
 document.querySelectorAll("[data-track]").forEach((btn) => {
@@ -1104,17 +1155,33 @@ document.querySelectorAll("[data-op]").forEach((btn) => {
   });
 });
 
-document.querySelectorAll("[data-level]").forEach((btn) => {
+for (const field of RANGE_FIELDS) {
+  rangePills(field).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const setup = state.settings[btn.dataset.setting];
+      const key = btn.dataset[field];
+      const next = setup[field].includes(key)
+        ? setup[field].filter((item) => item !== key)
+        : [...setup[field], key];
+      if (next.length === 0) return;
+      setup[field] = sanitizeRanges(next);
+      syncPills();
+      saveProgress();
+    });
+  });
+}
+
+document.querySelectorAll("[data-zeros]").forEach((btn) => {
   btn.addEventListener("click", () => {
-    state.settings[btn.dataset.setting].level = btn.dataset.level;
+    state.settings[btn.dataset.setting].zeros = sanitizeZeros(btn.dataset.zeros);
     syncPills();
     saveProgress();
   });
 });
 
-document.querySelectorAll("[data-zeros]").forEach((btn) => {
+document.querySelectorAll("[data-seconds]").forEach((btn) => {
   btn.addEventListener("click", () => {
-    state.settings[btn.dataset.setting].zeros = sanitizeZeros(btn.dataset.zeros);
+    state.settings[btn.dataset.setting].seconds = sanitizeSeconds(btn.dataset.seconds);
     syncPills();
     saveProgress();
   });
@@ -1128,34 +1195,14 @@ document.querySelectorAll("[data-percent]").forEach((btn) => {
   });
 });
 
-document.querySelectorAll("[data-num-range]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    state.settings[btn.dataset.setting].numRange = sanitizeLevel(btn.dataset.numRange);
-    syncPills();
-    saveProgress();
-  });
-});
-
-document.querySelectorAll("[data-den-range]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    state.settings[btn.dataset.setting].denRange = sanitizeLevel(btn.dataset.denRange);
-    syncPills();
-    saveProgress();
-  });
-});
+function activeSetupKey() {
+  return JSON.stringify(includedKinds().map((kind) => [kind, state.settings[kind]]));
+}
 
 function openSettings() {
   if (state.settingsOpen) return;
   state.settingsOpen = true;
-  state.settingsReturn = {
-    tracks: state.tracks.join(","),
-    integers: { ...state.settings.integers },
-    decimals: { ...state.settings.decimals },
-    fracSame: { ...state.settings.fracSame },
-    fracDiff: { ...state.settings.fracDiff },
-    convert: { ...state.settings.convert },
-    fresh: state.locked,
-  };
+  state.settingsReturn = { setup: activeSetupKey(), fresh: state.locked };
   if (state.locked) {
     window.clearTimeout(state.nextTimer);
   } else {
@@ -1168,18 +1215,7 @@ function openSettings() {
 
 function closeSettings() {
   const previous = state.settingsReturn;
-  const changed =
-    previous &&
-    (previous.tracks !== state.tracks.join(",") ||
-      includedKinds().some(
-        (kind) =>
-          previous[kind].op !== state.settings[kind].op ||
-          previous[kind].level !== state.settings[kind].level ||
-          previous[kind].zeros !== state.settings[kind].zeros ||
-          previous[kind].percent !== state.settings[kind].percent ||
-          previous[kind].numRange !== state.settings[kind].numRange ||
-          previous[kind].denRange !== state.settings[kind].denRange,
-      ));
+  const changed = previous && previous.setup !== activeSetupKey();
   state.settingsOpen = false;
   state.settingsReturn = null;
   els.settings.hidden = true;

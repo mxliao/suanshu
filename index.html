@@ -45,7 +45,6 @@
       </header>
 
       <section class="practice" id="practice">
-      <p class="practice-setup" id="practice-setup">Integers · Mix · 1–5</p>
       <section class="stage">
         <article class="card" id="card">
           <p class="card-kicker" id="card-kicker">New</p>
@@ -114,6 +113,7 @@
               <button class="pill" data-track="decimals" aria-pressed="false" type="button">Decimals</button>
               <button class="pill" data-track="fracSame" aria-pressed="false" type="button">Fractions: same denominator</button>
               <button class="pill" data-track="fracDiff" aria-pressed="false" type="button">Fractions: different denominators</button>
+              <button class="pill" data-track="simplify" aria-pressed="false" type="button">Simplify</button>
               <button class="pill" data-track="convert" aria-pressed="false" type="button">Convert</button>
             </div>
           </div>
@@ -129,7 +129,7 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Range</span>
+              <span class="control-label">Range (pick one or more)</span>
               <div class="pills">
                 <button class="pill is-on" data-setting="integers" data-level="easy" type="button">1–5</button>
                 <button class="pill" data-setting="integers" data-level="medium" type="button">6–9</button>
@@ -142,6 +142,16 @@
                 <button class="pill is-on" data-setting="integers" data-zeros="0" type="button">Off</button>
                 <button class="pill" data-setting="integers" data-zeros="1" type="button">1 zero</button>
                 <button class="pill" data-setting="integers" data-zeros="2" type="button">2 zeros</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Time per question</span>
+              <div class="pills">
+                <button class="pill" data-setting="integers" data-seconds="15" type="button">15s</button>
+                <button class="pill is-on" data-setting="integers" data-seconds="30" type="button">30s</button>
+                <button class="pill" data-setting="integers" data-seconds="60" type="button">60s</button>
+                <button class="pill" data-setting="integers" data-seconds="90" type="button">90s</button>
+                <button class="pill" data-setting="integers" data-seconds="120" type="button">120s</button>
               </div>
             </div>
           </article>
@@ -158,7 +168,7 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Range</span>
+              <span class="control-label">Range (pick one or more)</span>
               <div class="pills">
                 <button class="pill is-on" data-setting="decimals" data-level="easy" type="button">1–5</button>
                 <button class="pill" data-setting="decimals" data-level="medium" type="button">6–9</button>
@@ -171,6 +181,16 @@
                 <button class="pill is-on" data-setting="decimals" data-zeros="0" type="button">Off</button>
                 <button class="pill" data-setting="decimals" data-zeros="1" type="button">1 zero</button>
                 <button class="pill" data-setting="decimals" data-zeros="2" type="button">2 zeros</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Time per question</span>
+              <div class="pills">
+                <button class="pill" data-setting="decimals" data-seconds="15" type="button">15s</button>
+                <button class="pill is-on" data-setting="decimals" data-seconds="30" type="button">30s</button>
+                <button class="pill" data-setting="decimals" data-seconds="60" type="button">60s</button>
+                <button class="pill" data-setting="decimals" data-seconds="90" type="button">90s</button>
+                <button class="pill" data-setting="decimals" data-seconds="120" type="button">120s</button>
               </div>
             </div>
           </article>
@@ -187,7 +207,7 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Numerator range</span>
+              <span class="control-label">Numerator range (pick one or more)</span>
               <div class="pills">
                 <button class="pill is-on" data-setting="fracSame" data-num-range="easy" type="button">1–5</button>
                 <button class="pill" data-setting="fracSame" data-num-range="medium" type="button">6–9</button>
@@ -195,11 +215,21 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Denominator range</span>
+              <span class="control-label">Denominator range (pick one or more)</span>
               <div class="pills">
                 <button class="pill is-on" data-setting="fracSame" data-den-range="easy" type="button">2–5</button>
                 <button class="pill" data-setting="fracSame" data-den-range="medium" type="button">6–9</button>
                 <button class="pill" data-setting="fracSame" data-den-range="hard" type="button">10–12</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Time per question</span>
+              <div class="pills">
+                <button class="pill" data-setting="fracSame" data-seconds="15" type="button">15s</button>
+                <button class="pill is-on" data-setting="fracSame" data-seconds="30" type="button">30s</button>
+                <button class="pill" data-setting="fracSame" data-seconds="60" type="button">60s</button>
+                <button class="pill" data-setting="fracSame" data-seconds="90" type="button">90s</button>
+                <button class="pill" data-setting="fracSame" data-seconds="120" type="button">120s</button>
               </div>
             </div>
           </article>
@@ -216,7 +246,7 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Numerator range</span>
+              <span class="control-label">Numerator range (pick one or more)</span>
               <div class="pills">
                 <button class="pill is-on" data-setting="fracDiff" data-num-range="easy" type="button">1–5</button>
                 <button class="pill" data-setting="fracDiff" data-num-range="medium" type="button">6–9</button>
@@ -224,11 +254,52 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Denominator range</span>
+              <span class="control-label">Denominator range (pick one or more)</span>
               <div class="pills">
                 <button class="pill is-on" data-setting="fracDiff" data-den-range="easy" type="button">2–5</button>
                 <button class="pill" data-setting="fracDiff" data-den-range="medium" type="button">6–9</button>
                 <button class="pill" data-setting="fracDiff" data-den-range="hard" type="button">10–12</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Time per question</span>
+              <div class="pills">
+                <button class="pill" data-setting="fracDiff" data-seconds="15" type="button">15s</button>
+                <button class="pill is-on" data-setting="fracDiff" data-seconds="30" type="button">30s</button>
+                <button class="pill" data-setting="fracDiff" data-seconds="60" type="button">60s</button>
+                <button class="pill" data-setting="fracDiff" data-seconds="90" type="button">90s</button>
+                <button class="pill" data-setting="fracDiff" data-seconds="120" type="button">120s</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="setting-panel" data-panel="simplify">
+            <h3>Simplify</h3>
+            <p class="control-note">Divide the top and bottom by the same number, like 6/8 = 3/4.</p>
+            <div class="control-group">
+              <span class="control-label">Divide by (pick one or more)</span>
+              <div class="pills">
+                <button class="pill is-on" data-setting="simplify" data-level="easy" type="button">2–5</button>
+                <button class="pill" data-setting="simplify" data-level="medium" type="button">6–9</button>
+                <button class="pill" data-setting="simplify" data-level="hard" type="button">10–12</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Answer denominator (pick one or more)</span>
+              <div class="pills">
+                <button class="pill is-on" data-setting="simplify" data-den-range="easy" type="button">2–5</button>
+                <button class="pill" data-setting="simplify" data-den-range="medium" type="button">6–9</button>
+                <button class="pill" data-setting="simplify" data-den-range="hard" type="button">10–12</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Time per question</span>
+              <div class="pills">
+                <button class="pill" data-setting="simplify" data-seconds="15" type="button">15s</button>
+                <button class="pill is-on" data-setting="simplify" data-seconds="30" type="button">30s</button>
+                <button class="pill" data-setting="simplify" data-seconds="60" type="button">60s</button>
+                <button class="pill" data-setting="simplify" data-seconds="90" type="button">90s</button>
+                <button class="pill" data-setting="simplify" data-seconds="120" type="button">120s</button>
               </div>
             </div>
           </article>
@@ -237,7 +308,7 @@
             <h3>Convert</h3>
             <p class="control-note">Match fractions, percents, and division. Pick 1 of 4, like 3/4 = 75%.</p>
             <div class="control-group">
-              <span class="control-label">Denominators</span>
+              <span class="control-label">Denominators (pick one or more)</span>
               <div class="pills">
                 <button class="pill is-on" data-setting="convert" data-level="easy" type="button">2–5</button>
                 <button class="pill" data-setting="convert" data-level="medium" type="button">8–10</button>
@@ -249,6 +320,16 @@
               <div class="pills">
                 <button class="pill is-on" data-setting="convert" data-percent="whole" type="button">No decimals (25%)</button>
                 <button class="pill" data-setting="convert" data-percent="decimal" type="button">With decimals (12.5%)</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Time per question</span>
+              <div class="pills">
+                <button class="pill" data-setting="convert" data-seconds="15" type="button">15s</button>
+                <button class="pill is-on" data-setting="convert" data-seconds="30" type="button">30s</button>
+                <button class="pill" data-setting="convert" data-seconds="60" type="button">60s</button>
+                <button class="pill" data-setting="convert" data-seconds="90" type="button">90s</button>
+                <button class="pill" data-setting="convert" data-seconds="120" type="button">120s</button>
               </div>
             </div>
           </article>
