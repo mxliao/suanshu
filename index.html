@@ -62,7 +62,7 @@
               name="answer"
               readonly
               inputmode="none"
-              maxlength="8"
+              maxlength="10"
               placeholder="?"
               autocomplete="off"
               autocorrect="off"
@@ -111,6 +111,7 @@
             <div class="pills">
               <button class="pill is-on" data-track="integers" aria-pressed="true" type="button">Integers</button>
               <button class="pill" data-track="decimals" aria-pressed="false" type="button">Decimals</button>
+              <button class="pill" data-track="multi" aria-pressed="false" type="button">Multi-digit</button>
               <button class="pill" data-track="fracSame" aria-pressed="false" type="button">Fractions: same denominator</button>
               <button class="pill" data-track="fracDiff" aria-pressed="false" type="button">Fractions: different denominators</button>
               <button class="pill" data-track="simplify" aria-pressed="false" type="button">Simplify</button>
@@ -145,13 +146,10 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Time per question</span>
-              <div class="pills">
-                <button class="pill" data-setting="integers" data-seconds="15" type="button">15s</button>
-                <button class="pill is-on" data-setting="integers" data-seconds="30" type="button">30s</button>
-                <button class="pill" data-setting="integers" data-seconds="60" type="button">60s</button>
-                <button class="pill" data-setting="integers" data-seconds="90" type="button">90s</button>
-                <button class="pill" data-setting="integers" data-seconds="120" type="button">120s</button>
+              <label class="control-label" for="seconds-integers">Time per question (5–600 seconds)</label>
+              <div class="seconds">
+                <input id="seconds-integers" data-setting="integers" data-seconds type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" enterkeyhint="done" autocomplete="off" value="30" />
+                <span>seconds</span>
               </div>
             </div>
           </article>
@@ -184,13 +182,58 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Time per question</span>
+              <label class="control-label" for="seconds-decimals">Time per question (5–600 seconds)</label>
+              <div class="seconds">
+                <input id="seconds-decimals" data-setting="decimals" data-seconds type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" enterkeyhint="done" autocomplete="off" value="30" />
+                <span>seconds</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="setting-panel" data-panel="multi">
+            <h3>Multi-digit</h3>
+            <p class="control-note">Digits count the whole number: 3 digits with 1 decimal place is 12.3. The larger number goes first when subtracting, and division has no remainder.</p>
+            <div class="control-group">
+              <span class="control-label">Type</span>
               <div class="pills">
-                <button class="pill" data-setting="decimals" data-seconds="15" type="button">15s</button>
-                <button class="pill is-on" data-setting="decimals" data-seconds="30" type="button">30s</button>
-                <button class="pill" data-setting="decimals" data-seconds="60" type="button">60s</button>
-                <button class="pill" data-setting="decimals" data-seconds="90" type="button">90s</button>
-                <button class="pill" data-setting="decimals" data-seconds="120" type="button">120s</button>
+                <button class="pill is-on" data-setting="multi" data-op="mix" type="button">Mix</button>
+                <button class="pill" data-setting="multi" data-op="add" type="button">Add</button>
+                <button class="pill" data-setting="multi" data-op="sub" type="button">Subtract</button>
+                <button class="pill" data-setting="multi" data-op="mul" type="button">Multiply</button>
+                <button class="pill" data-setting="multi" data-op="div" type="button">Divide</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">First number digits (pick one or more)</span>
+              <div class="pills">
+                <button class="pill is-on" data-setting="multi" data-digits-a="2" type="button">2</button>
+                <button class="pill" data-setting="multi" data-digits-a="3" type="button">3</button>
+                <button class="pill" data-setting="multi" data-digits-a="4" type="button">4</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Second number digits (pick one or more)</span>
+              <div class="pills">
+                <button class="pill is-on" data-setting="multi" data-digits-b="1" type="button">1</button>
+                <button class="pill" data-setting="multi" data-digits-b="2" type="button">2</button>
+                <button class="pill" data-setting="multi" data-digits-b="3" type="button">3</button>
+                <button class="pill" data-setting="multi" data-digits-b="4" type="button">4</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <span class="control-label">Decimal places (pick one or more)</span>
+              <div class="pills">
+                <button class="pill is-on" data-setting="multi" data-places="0" type="button">None</button>
+                <button class="pill" data-setting="multi" data-places="1" type="button">1</button>
+                <button class="pill" data-setting="multi" data-places="2" type="button">2</button>
+                <button class="pill" data-setting="multi" data-places="3" type="button">3</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <label class="control-label" for="seconds-multi">Time per question (5–600 seconds)</label>
+              <div class="seconds">
+                <input id="seconds-multi" data-setting="multi" data-seconds type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" enterkeyhint="done" autocomplete="off" value="120" />
+                <span>seconds</span>
               </div>
             </div>
           </article>
@@ -223,13 +266,10 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Time per question</span>
-              <div class="pills">
-                <button class="pill" data-setting="fracSame" data-seconds="15" type="button">15s</button>
-                <button class="pill is-on" data-setting="fracSame" data-seconds="30" type="button">30s</button>
-                <button class="pill" data-setting="fracSame" data-seconds="60" type="button">60s</button>
-                <button class="pill" data-setting="fracSame" data-seconds="90" type="button">90s</button>
-                <button class="pill" data-setting="fracSame" data-seconds="120" type="button">120s</button>
+              <label class="control-label" for="seconds-fracSame">Time per question (5–600 seconds)</label>
+              <div class="seconds">
+                <input id="seconds-fracSame" data-setting="fracSame" data-seconds type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" enterkeyhint="done" autocomplete="off" value="30" />
+                <span>seconds</span>
               </div>
             </div>
           </article>
@@ -262,13 +302,10 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Time per question</span>
-              <div class="pills">
-                <button class="pill" data-setting="fracDiff" data-seconds="15" type="button">15s</button>
-                <button class="pill is-on" data-setting="fracDiff" data-seconds="30" type="button">30s</button>
-                <button class="pill" data-setting="fracDiff" data-seconds="60" type="button">60s</button>
-                <button class="pill" data-setting="fracDiff" data-seconds="90" type="button">90s</button>
-                <button class="pill" data-setting="fracDiff" data-seconds="120" type="button">120s</button>
+              <label class="control-label" for="seconds-fracDiff">Time per question (5–600 seconds)</label>
+              <div class="seconds">
+                <input id="seconds-fracDiff" data-setting="fracDiff" data-seconds type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" enterkeyhint="done" autocomplete="off" value="30" />
+                <span>seconds</span>
               </div>
             </div>
           </article>
@@ -293,13 +330,10 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Time per question</span>
-              <div class="pills">
-                <button class="pill" data-setting="simplify" data-seconds="15" type="button">15s</button>
-                <button class="pill is-on" data-setting="simplify" data-seconds="30" type="button">30s</button>
-                <button class="pill" data-setting="simplify" data-seconds="60" type="button">60s</button>
-                <button class="pill" data-setting="simplify" data-seconds="90" type="button">90s</button>
-                <button class="pill" data-setting="simplify" data-seconds="120" type="button">120s</button>
+              <label class="control-label" for="seconds-simplify">Time per question (5–600 seconds)</label>
+              <div class="seconds">
+                <input id="seconds-simplify" data-setting="simplify" data-seconds type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" enterkeyhint="done" autocomplete="off" value="30" />
+                <span>seconds</span>
               </div>
             </div>
           </article>
@@ -323,13 +357,10 @@
               </div>
             </div>
             <div class="control-group">
-              <span class="control-label">Time per question</span>
-              <div class="pills">
-                <button class="pill" data-setting="convert" data-seconds="15" type="button">15s</button>
-                <button class="pill is-on" data-setting="convert" data-seconds="30" type="button">30s</button>
-                <button class="pill" data-setting="convert" data-seconds="60" type="button">60s</button>
-                <button class="pill" data-setting="convert" data-seconds="90" type="button">90s</button>
-                <button class="pill" data-setting="convert" data-seconds="120" type="button">120s</button>
+              <label class="control-label" for="seconds-convert">Time per question (5–600 seconds)</label>
+              <div class="seconds">
+                <input id="seconds-convert" data-setting="convert" data-seconds type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" enterkeyhint="done" autocomplete="off" value="30" />
+                <span>seconds</span>
               </div>
             </div>
           </article>

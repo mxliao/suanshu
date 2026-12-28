@@ -4,7 +4,8 @@ const LEVELS = {
   hard: { min: 10, max: 12, label: "10–12" },
 };
 
-const TIME_CHOICES = [15, 30, 60, 90, 120];
+const MIN_SECONDS = 5;
+const MAX_SECONDS = 600;
 const DEFAULT_SECONDS = 30;
 const STORAGE_KEY = "suanshu-progress-v2";
 const LEGACY_STATS_KEY = "suanshu-stats-v1";
@@ -67,6 +68,11 @@ function sanitizeProblem(raw) {
   if (Array.isArray(raw.factors) && raw.factors.length === 2 && raw.factors.every(Number.isInteger)) {
     problem.factors = [...raw.factors];
   }
+  if (raw.kind === "multi") {
+    if (![raw.digits, raw.places].every((list) => Array.isArray(list) && list.length === 2)) return null;
+    problem.digits = raw.digits.map(String);
+    problem.places = raw.places.map(String);
+  }
   if (hasWrongAnswer(problem.text, answer)) return null;
   problem.kind = problemKind(problem);
   return problem;
@@ -95,6 +101,7 @@ function defaultSettings() {
   return {
     integers: { op: "mix", level: ["easy"], zeros: 0, seconds: DEFAULT_SECONDS },
     decimals: { op: "mix", level: ["easy"], zeros: 0, seconds: DEFAULT_SECONDS },
+    multi: { op: "mix", digitsA: ["2"], digitsB: ["1"], places: ["0"], seconds: 120 },
     fracSame: { op: "mix", numRange: ["easy"], denRange: ["easy"], seconds: DEFAULT_SECONDS },
     fracDiff: { op: "mix", numRange: ["easy"], denRange: ["easy"], seconds: DEFAULT_SECONDS },
     simplify: { level: ["easy"], denRange: ["easy"], seconds: DEFAULT_SECONDS },
@@ -102,9 +109,10 @@ function defaultSettings() {
   };
 }
 
-function sanitizeSeconds(value) {
-  const seconds = Number(value);
-  return TIME_CHOICES.includes(seconds) ? seconds : DEFAULT_SECONDS;
+function sanitizeSeconds(value, fallback = DEFAULT_SECONDS) {
+  const seconds = Math.round(Number(value));
+  if (!(seconds > 0)) return fallback;
+  return Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, seconds));
 }
 
 function sanitizeZeros(value) {
@@ -126,11 +134,21 @@ function sanitizePercent(value) {
 }
 
 // Ranges are lists, so several can be on at once. Older saves hold a single string.
-function sanitizeRanges(value) {
+function sanitizeRanges(value, options = Object.keys(LEVELS)) {
   const chosen = Array.isArray(value) ? value : [value];
-  const ranges = Object.keys(LEVELS).filter((key) => chosen.includes(key));
-  return ranges.length ? ranges : ["easy"];
+  const ranges = options.filter((key) => chosen.includes(key));
+  return ranges.length ? ranges : [options[0]];
 }
+
+const RANGE_FIELDS = {
+  level: Object.keys(LEVELS),
+  numRange: Object.keys(LEVELS),
+  denRange: Object.keys(LEVELS),
+  digitsA: ["2", "3", "4"],
+  digitsB: ["1", "2", "3", "4"],
+  places: ["0", "1", "2", "3"],
+};
+const MULTI_OPS = { add: "+", sub: "−", mul: "×", div: "÷" };
 
 function rangeNumbers(ranges, lowest = 1) {
   const numbers = [];
@@ -140,7 +158,7 @@ function rangeNumbers(ranges, lowest = 1) {
   return numbers;
 }
 
-const KINDS = ["integers", "decimals", "fracSame", "fracDiff", "simplify", "convert"];
+const KINDS = ["integers", "decimals", "multi", "fracSame", "fracDiff", "simplify", "convert"];
 const FRACTION_KINDS = ["fracSame", "fracDiff"];
 
 function sanitizeTracks(parsed) {
@@ -187,7 +205,14 @@ function loadSettings(parsed) {
     settings.simplify.denRange = sanitizeRanges(parsed.settings.simplify?.denRange);
     settings.convert.level = sanitizeRanges(parsed.settings.convert?.level);
     settings.convert.percent = sanitizePercent(parsed.settings.convert?.percent);
-    for (const kind of KINDS) settings[kind].seconds = sanitizeSeconds(parsed.settings[kind]?.seconds);
+    const multi = parsed.settings.multi;
+    settings.multi.op = multi?.op in MULTI_OPS ? multi.op : "mix";
+    for (const field of ["digitsA", "digitsB", "places"]) {
+      settings.multi[field] = sanitizeRanges(multi?.[field], RANGE_FIELDS[field]);
+    }
+    for (const kind of KINDS) {
+      settings[kind].seconds = sanitizeSeconds(parsed.settings[kind]?.seconds, settings[kind].seconds);
+    }
     return { tracks: sanitizeTracks(parsed), settings };
   }
   const level = sanitizeRanges(parsed.level);
@@ -716,16 +741,23 @@ function properFractions(denoms) {
   return list;
 }
 
-function makeConvertProblem() {
-  const { level, percent } = state.settings.convert;
-  const [from, to] = shuffled(CONVERT_FORMS);
-  const wholeOnly = percent === "whole" && (from === "percent" || to === "percent");
-  const facts = properFractions(CONVERT_DENOMS[pick(level)]).filter(
-    ([n, d]) => !wholeOnly || (n * 100) % d === 0,
-  );
-  const [num, den] = facts[randInt(0, facts.length - 1)];
+function convertForm(text) {
+  if (text.includes("%")) return "percent";
+  return text.includes("÷") ? "division" : "fraction";
+}
 
-  // Common mistakes first: 3/4 read as 34% or 4%, or flipped to 4/3.
+function parseConversion(text) {
+  if (text.includes("%")) return [parseFloat(text), 100];
+  return text.split(/ ÷ |\//).map(Number);
+}
+
+function convertFacts(level, from, to) {
+  const wholeOnly = state.settings.convert.percent === "whole" && (from === "percent" || to === "percent");
+  return properFractions(CONVERT_DENOMS[level]).filter(([n, d]) => !wholeOnly || (n * 100) % d === 0);
+}
+
+function convertTraps(num, den, to) {
+  // Common mistakes: 3/4 read as 34% or 4%, or flipped to 4/3.
   const traps = [];
   if (to === "percent") {
     traps.push([den, 100], [num, 100]);
@@ -736,19 +768,43 @@ function makeConvertProblem() {
   const near = [num - 2, num - 1, num + 1, num + 2]
     .filter((n) => n > 0 && n < den)
     .map((n) => [n, den]);
-  const candidates = [
-    ...shuffled(traps).slice(0, 1),
-    ...shuffled(near).slice(0, 2),
-    ...shuffled(facts),
-  ];
+  return { traps, near };
+}
 
-  // Every option has a different value, so exactly one is right.
+// Every option has a different value, so exactly one is right.
+function pickChoices(num, den, to, candidates) {
   const picked = [[num, den]];
   for (const [n, d] of candidates) {
     if (picked.length === 4) break;
     if (picked.every(([pn, pd]) => pn * d !== n * pd)) picked.push([n, d]);
   }
+  return picked.map(([n, d]) => formatConversion(to, n, d));
+}
 
+// A returning question gets new wrong options. One old wrong option stays, so the
+// right answer is not simply the only one that did not change.
+function refreshChoices(problem) {
+  const { a: num, b: den } = problem;
+  const to = convertForm(problem.answerText);
+  const level = Object.keys(CONVERT_DENOMS).find((key) => CONVERT_DENOMS[key].includes(den));
+  const facts = convertFacts(level, convertForm(problem.text), to);
+  const { traps, near } = convertTraps(num, den, to);
+  const old = shuffled(problem.choices.filter((choice) => choice !== problem.answerText)).map(parseConversion);
+  const isNew = ([n, d]) => old.every(([on, od]) => on * d !== n * od);
+  const fresh = shuffled([...traps, ...near, ...facts]).filter(isNew);
+  return { ...problem, choices: pickChoices(num, den, to, [old[0], ...fresh, ...old.slice(1)]) };
+}
+
+function makeConvertProblem() {
+  const [from, to] = shuffled(CONVERT_FORMS);
+  const facts = convertFacts(pick(state.settings.convert.level), from, to);
+  const [num, den] = pick(facts);
+  const { traps, near } = convertTraps(num, den, to);
+  const candidates = [
+    ...shuffled(traps).slice(0, 1),
+    ...shuffled(near).slice(0, 2),
+    ...shuffled(facts),
+  ];
   const fromText = formatConversion(from, num, den);
   return {
     a: num,
@@ -756,7 +812,7 @@ function makeConvertProblem() {
     op: "=",
     answer: num / den,
     answerText: formatConversion(to, num, den),
-    choices: picked.map(([n, d]) => formatConversion(to, n, d)),
+    choices: pickChoices(num, den, to, candidates),
     text: `${fromText} = ?`,
     key: `convert-${to}-${fromText}`,
   };
@@ -781,9 +837,79 @@ function makeSimplifyProblem() {
   };
 }
 
+function randomDigits(count, lowest = 1) {
+  return randInt(Math.max(lowest, count === 1 ? 1 : 10 ** (count - 1)), 10 ** count - 1);
+}
+
+// Draws two whole numbers with the chosen digit counts, then places the decimal points.
+function drawMultiPair(op, digits) {
+  if (op !== "÷") {
+    const lowest = op === "×" ? 2 : 1;
+    return [randomDigits(digits[0], lowest), randomDigits(digits[1], lowest)];
+  }
+  // Division always comes out exactly: pick the divisor, then a multiple of it.
+  const [short, long] = [...digits].sort((x, y) => x - y);
+  const divisor = randomDigits(short, 2);
+  const lowest = Math.max(2, Math.ceil(10 ** (long - 1) / divisor));
+  const highest = Math.floor((10 ** long - 1) / divisor);
+  return highest < lowest ? null : [divisor * randInt(lowest, highest), divisor];
+}
+
+function makeMultiProblem() {
+  const setup = state.settings.multi;
+  const op = setup.op === "mix" ? pick(Object.values(MULTI_OPS)) : MULTI_OPS[setup.op];
+  const digits = [Number(pick(setup.digitsA)), Number(pick(setup.digitsB))];
+  const places = [Number(pick(setup.places)), Number(pick(setup.places))];
+
+  let left;
+  let right;
+  for (;;) {
+    const pair = drawMultiPair(op, digits);
+    if (!pair) continue;
+    // 12.30 would lose its last place, so numbers with decimals never end in 0.
+    if (pair.some((n, i) => places[i] > 0 && n % 10 === 0)) continue;
+    [left, right] = pair.map((n, i) => ({ n, places: places[i] }));
+    if (op !== "−") break;
+    const gap = left.n * 10 ** right.places - right.n * 10 ** left.places;
+    if (gap === 0) continue;
+    if (gap < 0) [left, right] = [right, left];
+    break;
+  }
+
+  // Work in whole numbers so the answer has no rounding error.
+  let whole;
+  let answerPlaces;
+  if (op === "×") {
+    whole = left.n * right.n;
+    answerPlaces = left.places + right.places;
+  } else if (op === "÷") {
+    whole = (left.n / right.n) * 10 ** right.places;
+    answerPlaces = left.places;
+  } else {
+    answerPlaces = Math.max(left.places, right.places);
+    const a = left.n * 10 ** (answerPlaces - left.places);
+    const b = right.n * 10 ** (answerPlaces - right.places);
+    whole = op === "+" ? a + b : a - b;
+  }
+
+  const leftText = formatScaled(left.n, left.places);
+  const rightText = formatScaled(right.n, right.places);
+  return {
+    a: Number(leftText),
+    b: Number(rightText),
+    op,
+    answer: Number(formatScaled(whole, answerPlaces)),
+    digits: digits.map(String),
+    places: places.map(String),
+    text: `${leftText} ${op} ${rightText} = ?`,
+    key: `multi-${op}-${leftText}-${rightText}`,
+  };
+}
+
 function makeProblem() {
   const kinds = includedKinds();
   const kind = kinds[randInt(0, kinds.length - 1)];
+  if (kind === "multi") return { ...makeMultiProblem(), kind };
   if (FRACTION_KINDS.includes(kind) || kind === "convert" || kind === "simplify") {
     const problem =
       kind === "convert"
@@ -817,6 +943,14 @@ function matchesActiveSetup(problem) {
   if (!problem || !includedKinds().includes(problem.kind)) return false;
   const setup = state.settings[problem.kind];
   if (!setup) return false;
+  if (problem.kind === "multi") {
+    return (
+      (setup.op === "mix" || MULTI_OPS[setup.op] === problem.op) &&
+      setup.digitsA.includes(problem.digits[0]) &&
+      setup.digitsB.includes(problem.digits[1]) &&
+      problem.places.every((count) => setup.places.includes(count))
+    );
+  }
   if (problem.kind === "simplify") {
     return (
       rangeNumbers(setup.level, 2).includes(problem.b / problem.answerDen) &&
@@ -867,7 +1001,7 @@ function nextDueRetry() {
   const ready = state.pendingRetries.find((item) => item.dueIn <= 0 && matchesActiveSetup(item.problem));
   if (!ready) return null;
   state.pendingRetries = state.pendingRetries.filter((item) => item !== ready);
-  return ready.problem;
+  return ready.problem.kind === "convert" ? refreshChoices(ready.problem) : ready.problem;
 }
 
 function tickRetries() {
@@ -954,11 +1088,12 @@ function renderChoices(problem) {
   );
 }
 
+// Marks only the tapped option, so a miss does not give the answer away.
 function markChoices(problem, given) {
   for (const btn of els.choices.children) {
     btn.disabled = true;
-    btn.classList.toggle("is-right", btn.dataset.choice === problem.answerText);
-    btn.classList.toggle("is-wrong", btn.dataset.choice === given && given !== problem.answerText);
+    if (btn.dataset.choice !== given) continue;
+    btn.classList.add(given === problem.answerText ? "is-right" : "is-wrong");
   }
 }
 
@@ -968,6 +1103,8 @@ function showProblem(problem) {
   state.current = problem;
   state.lastPrompt = problem.text;
   els.prompt.textContent = problem.text;
+  els.prompt.classList.toggle("is-long", problem.text.length > 13);
+  els.answer.classList.toggle("is-wide", problem.kind === "multi");
   els.kicker.textContent = problem.retry ? "Try again" : "New";
   els.feedback.textContent = "";
   els.feedback.className = "feedback";
@@ -1042,9 +1179,7 @@ function finishRound(ok, given) {
   saveProgress();
   renderStats();
 
-  // A missed choice question stays up longer so the highlighted answer can be read.
-  const missDelay = problem.kind === "convert" ? 1800 : 900;
-  state.nextTimer = window.setTimeout(() => showProblem(upcoming), ok ? 650 : missDelay);
+  state.nextTimer = window.setTimeout(() => showProblem(upcoming), ok ? 650 : 900);
 }
 
 function timeUp() {
@@ -1094,10 +1229,10 @@ function submitAnswer() {
     finishRound(ok, raw);
     return;
   }
-  finishRound(numbersMatch(value, problem.answer), value);
+  // Multi-digit answers can have several decimal places, so they must match exactly.
+  const ok = problem.kind === "multi" ? value === problem.answer : numbersMatch(value, problem.answer);
+  finishRound(ok, value);
 }
-
-const RANGE_FIELDS = ["level", "numRange", "denRange"];
 
 function rangePills(field) {
   return [...document.querySelectorAll("[data-setting]")].filter((el) => field in el.dataset);
@@ -1115,7 +1250,7 @@ function syncPills() {
   document.querySelectorAll("[data-op]").forEach((el) => {
     el.classList.toggle("is-on", state.settings[el.dataset.setting].op === el.dataset.op);
   });
-  for (const field of RANGE_FIELDS) {
+  for (const field of Object.keys(RANGE_FIELDS)) {
     rangePills(field).forEach((el) => {
       const on = state.settings[el.dataset.setting][field].includes(el.dataset[field]);
       el.classList.toggle("is-on", on);
@@ -1126,7 +1261,7 @@ function syncPills() {
     el.classList.toggle("is-on", Number(el.dataset.zeros) === state.settings[el.dataset.setting].zeros);
   });
   document.querySelectorAll("[data-seconds]").forEach((el) => {
-    el.classList.toggle("is-on", Number(el.dataset.seconds) === state.settings[el.dataset.setting].seconds);
+    el.value = String(state.settings[el.dataset.setting].seconds);
   });
   document.querySelectorAll("[data-percent]").forEach((el) => {
     el.classList.toggle("is-on", state.settings[el.dataset.setting].percent === el.dataset.percent);
@@ -1155,7 +1290,7 @@ document.querySelectorAll("[data-op]").forEach((btn) => {
   });
 });
 
-for (const field of RANGE_FIELDS) {
+for (const field of Object.keys(RANGE_FIELDS)) {
   rangePills(field).forEach((btn) => {
     btn.addEventListener("click", () => {
       const setup = state.settings[btn.dataset.setting];
@@ -1164,7 +1299,7 @@ for (const field of RANGE_FIELDS) {
         ? setup[field].filter((item) => item !== key)
         : [...setup[field], key];
       if (next.length === 0) return;
-      setup[field] = sanitizeRanges(next);
+      setup[field] = sanitizeRanges(next, RANGE_FIELDS[field]);
       syncPills();
       saveProgress();
     });
@@ -1179,11 +1314,17 @@ document.querySelectorAll("[data-zeros]").forEach((btn) => {
   });
 });
 
-document.querySelectorAll("[data-seconds]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    state.settings[btn.dataset.setting].seconds = sanitizeSeconds(btn.dataset.seconds);
-    syncPills();
+document.querySelectorAll("[data-seconds]").forEach((input) => {
+  // Empty or invalid text goes back to the last value; the rest is kept within the limits.
+  input.addEventListener("change", () => {
+    const setup = state.settings[input.dataset.setting];
+    setup.seconds = sanitizeSeconds(input.value, setup.seconds);
+    input.value = String(setup.seconds);
     saveProgress();
+  });
+  input.addEventListener("focus", () => input.select());
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") input.blur();
   });
 });
 
@@ -1214,6 +1355,13 @@ function openSettings() {
 }
 
 function closeSettings() {
+  // iPad does not blur a field when a button is tapped, so finish any typing first.
+  document.querySelectorAll("[data-seconds]").forEach((input) => {
+    if (input.value !== String(state.settings[input.dataset.setting].seconds)) {
+      input.dispatchEvent(new Event("change"));
+    }
+  });
+  if (document.activeElement?.matches("[data-seconds]")) document.activeElement.blur();
   const previous = state.settingsReturn;
   const changed = previous && previous.setup !== activeSetupKey();
   state.settingsOpen = false;
@@ -1267,7 +1415,7 @@ els.keypad.addEventListener("click", (event) => {
     ) {
       els.answer.value += "/";
     }
-  } else if (els.answer.value.length < 8) {
+  } else if (els.answer.value.length < (state.current?.kind === "multi" ? 10 : 8)) {
     els.answer.value += key;
   }
   suppressSystemKeyboard();

@@ -218,6 +218,30 @@ h1 {
   color: white;
 }
 
+.seconds {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+}
+
+.seconds input {
+  width: 88px;
+  height: 44px;
+  border: 2px solid #d7e2f3;
+  border-radius: 14px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+  font-size: 18px;
+  text-align: center;
+}
+
+.seconds input:focus {
+  border-color: var(--accent-2);
+  outline: none;
+}
+
 .stage {
   margin-top: 22px;
 }
@@ -310,6 +334,10 @@ h1 {
   line-height: 1.1;
 }
 
+.prompt.is-long {
+  font-size: clamp(30px, 7vw, 56px);
+}
+
 .answer-form {
   margin-top: 22px;
   display: flex;
@@ -333,6 +361,10 @@ h1 {
   outline: none;
   user-select: none;
   -webkit-user-select: none;
+}
+
+#answer.is-wide {
+  width: 250px;
 }
 
 .submit {
@@ -581,6 +613,7 @@ h1 {
   }
 
   #answer,
+  #answer.is-wide,
   .submit {
     width: 100%;
   }
